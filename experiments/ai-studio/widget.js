@@ -11,7 +11,17 @@
   const host = document.createElement("div");
   host.id = "penpot-ai-widget-host";
   host.style.cssText =
-    "position:fixed;right:16px;bottom:16px;z-index:2147483000;font-family:inherit;";
+    "position:fixed;right:16px;top:96px;z-index:2147483000;font-family:inherit;";
+  function syncWorkspaceVisibility() {
+    const screen = new URLSearchParams(window.location.search).get("screen");
+    const legacyRoute = window.location.hash.split("?")[0];
+    host.hidden = screen ? screen !== "workspace" : legacyRoute !== "#/workspace";
+  }
+
+  syncWorkspaceVisibility();
+  window.addEventListener("hashchange", syncWorkspaceVisibility);
+  window.addEventListener("popstate", syncWorkspaceVisibility);
+  window.navigation?.addEventListener("currententrychange", syncWorkspaceVisibility);
   document.body.appendChild(host);
 
   // Stop keyboard and clipboard events from bubbling to Penpot canvas shortcuts
@@ -28,11 +38,15 @@
         color: #e4e4e7;
       }
       #launcher {
-        display: none;
-        align-items: center;
-        gap: 8px;
-        padding: 9px 14px;
-        border-radius: 999px;
+        position: fixed;
+        top: 52px;
+        right: 16px;
+        display: grid;
+        place-items: center;
+        width: 36px;
+        height: 36px;
+        padding: 0;
+        border-radius: 8px;
         border: 1px solid #323238;
         background: rgba(24, 24, 27, 0.96);
         backdrop-filter: blur(12px);
@@ -42,12 +56,17 @@
         cursor: pointer;
         box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
       }
-      #launcher:hover { border-color: #31efb8; background: #222226; }
+      #launcher:hover, #launcher[aria-expanded="true"] {
+        border-color: #31efb8;
+        background: #222226;
+        color: #31efb8;
+      }
+      #launcher:focus-visible { outline: 2px solid #31efb8; outline-offset: 2px; }
       #panel {
         width: 368px;
         max-width: calc(100vw - 24px);
         height: 520px;
-        max-height: calc(100vh - 32px);
+        max-height: calc(100vh - 112px);
         display: flex;
         flex-direction: column;
         border-radius: 12px;
@@ -58,6 +77,7 @@
         box-shadow: 0 16px 44px rgba(0, 0, 0, 0.55);
         overflow: hidden;
       }
+      #panel[hidden] { display: none; }
       .header {
         display: flex;
         align-items: center;
@@ -308,12 +328,16 @@
       .att-remove:hover { color: #fff; }
     </style>
 
-    <button id="launcher" type="button">
-      <span class="dot"></span>
-      <span>AI 原型助手</span>
+    <button id="launcher" type="button" title="打开原型助手" aria-label="AI 原型助手" aria-controls="panel" aria-expanded="false">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="5" y="7" width="14" height="13" rx="3" />
+        <path d="M12 4v3M2 12v3m20-3v3M10 16h4" />
+        <circle cx="9" cy="12" r=".8" fill="currentColor" stroke="none" />
+        <circle cx="15" cy="12" r=".8" fill="currentColor" stroke="none" />
+      </svg>
     </button>
 
-    <section id="panel" aria-label="AI 原型助手">
+    <section id="panel" aria-label="AI 原型助手" hidden>
       <header class="header" id="drag-handle">
         <div class="title">
           <span class="dot"></span>
@@ -365,6 +389,10 @@
         </div>
       </div>
 
+      <div class="actions" style="padding: 4px 10px">
+        <button id="btn-selection" class="icon-btn" type="button">将选区加入聊天</button>
+      </div>
+      <div id="selection-tags" class="attachments-bar"></div>
       <div id="attachments-bar" class="attachments-bar"></div>
 
       <div class="composer">
@@ -386,6 +414,8 @@
   const attachBtn = shadow.getElementById("btn-attach");
   const fileInput = shadow.getElementById("file-input");
   const attachmentsBar = shadow.getElementById("attachments-bar");
+  const selectionBtn = shadow.getElementById("btn-selection");
+  const selectionTags = shadow.getElementById("selection-tags");
 
   const cfgBaseUrl = shadow.getElementById("cfg-base-url");
   const cfgApiKey = shadow.getElementById("cfg-api-key");
@@ -397,6 +427,52 @@
   let chatHistory = [];
   let uiMessages = [];
   let pendingAttachments = [];
+  let attachedSelection = null;
+
+  function setAttachedSelection(selection) {
+    attachedSelection = selection;
+    selectionTags.replaceChildren();
+    selectionTags.classList.toggle("has-items", Boolean(selection));
+    for (const layer of selection?.layers || []) {
+      const tag = document.createElement("button");
+      tag.type = "button";
+      tag.className = "icon-btn";
+      tag.textContent = `${layer.name} ×`;
+      tag.setAttribute("aria-label", `移除选区：${layer.name}`);
+      tag.addEventListener("click", () => {
+        const layers = attachedSelection.layers.filter(({ id }) => id !== layer.id);
+        setAttachedSelection(layers.length ? { ...attachedSelection, layers } : null);
+      });
+      selectionTags.appendChild(tag);
+    }
+  }
+
+  selectionBtn.addEventListener("click", async () => {
+    const pageId = new URLSearchParams(window.location.search).get("page-id")
+      || new URLSearchParams(window.location.hash.split("?")[1]).get("page-id");
+    selectionBtn.disabled = true;
+    sendBtn.disabled = !activeController;
+    try {
+      const response = await fetch("/api/selection", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pageId, mcpToken: cfgMcpToken.value.trim() }),
+      });
+      const selection = await response.json();
+      if (!response.ok) throw new Error(selection.error);
+      const previous = attachedSelection?.pageId === selection.pageId ? attachedSelection.layers : [];
+      const layersById = new Map(previous.map((layer) => [layer.id, layer]));
+      for (const layer of selection.layers) layersById.set(layer.id, layer);
+      const layers = [...layersById.values()];
+      setAttachedSelection({ pageId: selection.pageId, layers });
+      inputEl.focus();
+    } catch (error) {
+      appendNode("msg error", error.message || "无法加入选区。");
+    } finally {
+      selectionBtn.disabled = false;
+      sendBtn.disabled = false;
+    }
+  });
   let attSeq = 1;
   let activeController = null;
   let activeReader = null;
@@ -504,17 +580,21 @@
     toggleKeyBtn.textContent = hidden ? "隐藏" : "显示";
   });
 
+  function setPanelOpen(open) {
+    panel.hidden = !open;
+    launcher.setAttribute("aria-expanded", String(open));
+    launcher.title = open ? "收起原型助手" : "打开原型助手";
+  }
+
   shadow.getElementById("btn-min").addEventListener("click", () => {
-    panel.style.display = "none";
-    launcher.style.display = "flex";
+    setPanelOpen(false);
+    launcher.focus();
   });
 
-  launcher.addEventListener("click", () => {
-    launcher.style.display = "none";
-    panel.style.display = "flex";
-  });
+  launcher.addEventListener("click", () => setPanelOpen(panel.hidden));
 
   shadow.getElementById("btn-clear").addEventListener("click", () => {
+    setAttachedSelection(null);
     if (activeController) {
       activeController.abort();
       activeReader?.cancel().catch(() => {});
@@ -601,6 +681,8 @@
       return;
     }
 
+    if (selectionBtn.disabled) return;
+
     const text = (overrideText ?? inputEl.value).trim();
     if (!text && pendingAttachments.length === 0) {
       return;
@@ -640,7 +722,12 @@
     const displayTags = validAttachments.map((a) =>
       a.kind === "image" ? `[图片] ${a.name}` : `[文档] ${a.name} (${a.chars}字)`
     );
-    const displayMsg = [text, ...displayTags].filter(Boolean).join("\n");
+    const selection = attachedSelection && {
+      pageId: attachedSelection.pageId,
+      ids: attachedSelection.layers.map(({ id }) => id),
+    };
+    const selectionLabel = attachedSelection?.layers.map(({ name }) => name).join("、");
+    const displayMsg = [text, selectionLabel && `[选区] ${selectionLabel}`, ...displayTags].filter(Boolean).join("\n");
     appendNode("msg user", displayMsg);
     uiMessages.push({ cls: "msg user", text: displayMsg });
 
@@ -685,7 +772,11 @@
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: chatHistory, config }),
+        body: JSON.stringify({
+          messages: chatHistory, config, selection,
+          pageId: new URLSearchParams(window.location.search).get("page-id")
+            || new URLSearchParams(window.location.hash.split("?")[1]).get("page-id"),
+        }),
         signal: activeController.signal,
       });
 
