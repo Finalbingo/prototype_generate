@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Penpot AI 原型助手</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: #0f172a;
+    }
+    #penpot-frame {
+      width: 100vw;
+      height: 100vh;
+      border: 0;
+      display: block;
+    }
+    #ai-launcher {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 9999;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 16px;
+      border-radius: 999px;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      background: rgba(15, 23, 42, 0.92);
+      backdrop-filter: blur(12px);
+      color: #f8fafc;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    }
+    #ai-launcher:hover { background: rgba(30, 41, 59, 0.98); }
+    #ai-panel {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 9999;
+      width: 390px;
+      max-width: calc(100vw - 24px);
+      height: 580px;
+      max-height: calc(100vh - 32px);
+      display: flex;
+      flex-direction: column;
+      border-radius: 14px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      background: rgba(15, 23, 42, 0.94);
+      backdrop-filter: blur(16px);
+      color: #e2e8f0;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+      overflow: hidden;
+    }
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 11px 14px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+      background: rgba(30, 41, 59, 0.65);
+    }
+    .panel-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #f8fafc;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 8px rgba(34, 197, 94, 0.6);
+    }
+    .header-actions {
+      display: flex;
+      gap: 6px;
+    }
+    .icon-btn {
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      background: rgba(51, 65, 85, 0.45);
+      color: #cbd5e1;
+      border-radius: 7px;
+      padding: 4px 8px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .icon-btn:hover { background: rgba(71, 85, 105, 0.7); color: #fff; }
+    .config-box {
+      padding: 10px 14px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+      background: rgba(15, 23, 42, 0.7);
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .config-box.open { display: flex; }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .field label {
+      font-size: 11px;
+      color: #94a3b8;
+    }
+    .field input {
+      width: 100%;
+      padding: 6px 9px;
+      border-radius: 7px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      background: rgba(30, 41, 59, 0.9);
+      color: #f8fafc;
+      font-size: 12px;
+      outline: none;
+    }
+    .field input:focus { border-color: #6366f1; }
+    .config-tip {
+      font-size: 11px;
+      color: #94a3b8;
+      line-height: 1.4;
+    }
+    .messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .empty-state {
+      margin: auto 0;
+      text-align: center;
+      color: #94a3b8;
+      font-size: 12px;
+      line-height: 1.6;
+    }
+    .quick-prompts {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+      margin-top: 10px;
+    }
+    .quick-btn {
+      border: 1px solid rgba(99, 102, 241, 0.45);
+      background: rgba(79, 70, 229, 0.16);
+      color: #c7d2fe;
+      border-radius: 999px;
+      padding: 5px 10px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .quick-btn:hover { background: rgba(79, 70, 229, 0.32); }
+    .msg {
+      max-width: 92%;
+      padding: 8px 11px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .msg.user {
+      align-self: flex-end;
+      background: #4f46e5;
+      color: #fff;
+      border-bottom-right-radius: 3px;
+    }
+    .msg.assistant {
+      align-self: flex-start;
+      background: rgba(30, 41, 59, 0.9);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      color: #e2e8f0;
+      border-bottom-left-radius: 3px;
+    }
+    .msg.error {
+      align-self: flex-start;
+      background: rgba(127, 29, 29, 0.45);
+      border: 1px solid rgba(248, 113, 113, 0.4);
+      color: #fecaca;
+    }
+    .tool-log {
+      align-self: flex-start;
+      font-size: 11px;
+      color: #94a3b8;
+      background: rgba(30, 41, 59, 0.55);
+      border: 1px dashed rgba(148, 163, 184, 0.25);
+      border-radius: 8px;
+      padding: 5px 9px;
+      max-width: 95%;
+    }
+    .composer {
+      padding: 10px 12px;
+      border-top: 1px solid rgba(148, 163, 184, 0.16);
+      background: rgba(15, 23, 42, 0.85);
+      display: flex;
+      gap: 8px;
+      align-items: flex-end;
+    }
+    .composer textarea {
+      flex: 1;
+      resize: none;
+      height: 40px;
+      max-height: 100px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      background: rgba(30, 41, 59, 0.9);
+      color: #f8fafc;
+      font-size: 12.5px;
+      font-family: inherit;
+      outline: none;
+    }
+    .composer textarea:focus { border-color: #6366f1; }
+    .send-btn {
+      height: 40px;
+      padding: 0 14px;
+      border: 0;
+      border-radius: 9px;
+      background: #4f46e5;
+      color: #fff;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .send-btn:hover { background: #4338ca; }
+    .send-btn.stop { background: #dc2626; }
+  </style>
+</head>
+<body>
+  <iframe id="penpot-frame" src="/"></iframe>
+
+  <button id="ai-launcher" type="button">
+    <span class="dot"></span>
+    <span>AI 原型助手</span>
+  </button>
+
+  <section id="ai-panel" aria-label="AI 原型助手">
+    <header class="panel-header">
+      <div class="panel-title">
+        <span class="dot"></span>
+        <span>AI 原型助手</span>
+      </div>
+      <div class="header-actions">
+        <button id="btn-config" class="icon-btn" type="button">模型配置</button>
+        <button id="btn-clear" class="icon-btn" type="button">清空</button>
+        <button id="btn-minimize" class="icon-btn" type="button">收起</button>
+      </div>
+    </header>
+
+    <div id="config-box" class="config-box">
+      <div class="field">
+        <label for="cfg-base-url">API Base URL（OpenAI 兼容接口）</label>
+        <input id="cfg-base-url" type="text" placeholder="https://api.openai.com/v1" />
+      </div>
+      <div class="field">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <label for="cfg-api-key">API Key</label>
+          <button id="btn-toggle-key" type="button" style="border:0;background:none;color:#93c5fd;font-size:11px;cursor:pointer;padding:0;">显示</button>
+        </div>
+        <input id="cfg-api-key" type="password" autocomplete="new-password" spellcheck="false" placeholder="sk-..." />
+      </div>
+      <div class="field">
+        <label for="cfg-model">Model 名称</label>
+        <input id="cfg-model" type="text" placeholder="gpt-4o / deepseek-chat / qwen-plus" />
+      </div>
+      <div class="field">
+        <label for="cfg-mcp-token">Penpot MCP Token</label>
+        <input id="cfg-mcp-token" type="text" />
+      </div>
+      <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;color:#cbd5e1;cursor:pointer;">
+        <input id="cfg-fast-mode" type="checkbox" checked />
+        <span>极速模式（关闭深度思考，显著提速）</span>
+      </label>
+      <div class="config-tip">
+        配置自动保存在本地浏览器；画布右上角需保持 <b>• MCP</b> 绿灯连接状态。
+      </div>
+    </div>
+
+    <div id="messages" class="messages">
+      <div id="empty-state" class="empty-state">
+        描述你想生成的页面或组件，模型将直接调用 Penpot MCP 在左侧画布实时绘制。
+        <div class="quick-prompts">
+          <button class="quick-btn" type="button" data-prompt="帮我在画布上画一个现代简洁的移动端登录页（390x844），包含顶部标题、邮箱密码输入框、登录按钮和第三方登录区">画一个移动端登录页</button>
+          <button class="quick-btn" type="button" data-prompt="帮我在画布上画一个 SaaS 数据看板卡片组（640x360），包含 3 个核心指标卡片和状态徽章">画一个数据看板卡片</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="composer">
+      <textarea id="prompt-input" placeholder="输入原型需求，Enter 发送，Shift+Enter 换行..."></textarea>
+      <button id="btn-send" class="send-btn" type="button">发送</button>
+    </div>
+  </section>
+
+  <script>
+    const STORAGE_KEY = "penpot_ai_studio_config";
+    const DEFAULT_MCP_TOKEN = "eyJhbGciOiJBMjU2S1ciLCJlbmMiOiJBMjU2R0NNIn0.hxIX6-BgD8647QAKvkyw-uw-zXlPupBpxzk-5ApB9orCQ8ELrNWvog.6gaWX8xWbQwSt0IW.UR2cr3B27dMcKRoVxYWxhu1bN3CIYaPsYjCEbfvNryjAPacIYdl3VDKKXTMdUIBslosQhBdbm-akUpQj5OUlRkqhB1_dl427WPRB66moW3_z78yYF3C_hbvNjM1nZePxKLTULE5W2LMbVdyu3HZh5U3dgql7DOnAdGE9vAf0CYTzCBOd3vCcZKyvsOlpJGErOWJEqfzarri7hOQdEklf7tA.HWB8OISbARVKSyAJEAgM2w";
+
+    const panel = document.getElementById("ai-panel");
+    const launcher = document.getElementById("ai-launcher");
+    const configBox = document.getElementById("config-box");
+    const messagesEl = document.getElementById("messages");
+    const emptyState = document.getElementById("empty-state");
+    const inputEl = document.getElementById("prompt-input");
+    const sendBtn = document.getElementById("btn-send");
+
+    const cfgBaseUrl = document.getElementById("cfg-base-url");
+    const cfgApiKey = document.getElementById("cfg-api-key");
+    const cfgModel = document.getElementById("cfg-model");
+    const cfgMcpToken = document.getElementById("cfg-mcp-token");
+    const cfgFastMode = document.getElementById("cfg-fast-mode");
+
+    let chatHistory = [];
+    let activeController = null;
+
+    function loadConfig() {
+      let saved = {};
+      try {
+        saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+      } catch {}
+      cfgBaseUrl.value = saved.baseUrl || "https://api.xiaomimimo.com/v1";
+      cfgApiKey.value = saved.apiKey || "";
+      cfgModel.value = saved.model || "mimo-v2.6-flash";
+      cfgMcpToken.value = saved.mcpToken || DEFAULT_MCP_TOKEN;
+      cfgFastMode.checked = saved.fastMode !== false;
+      if (!cfgApiKey.value) {
+        configBox.classList.add("open");
+      }
+    }
+
+    function saveConfig() {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          baseUrl: cfgBaseUrl.value.trim(),
+          apiKey: cfgApiKey.value.trim(),
+          model: cfgModel.value.trim(),
+          mcpToken: cfgMcpToken.value.trim(),
+          fastMode: cfgFastMode.checked,
+        })
+      );
+    }
+
+    for (const el of [cfgBaseUrl, cfgApiKey, cfgModel, cfgMcpToken]) {
+      el.addEventListener("input", saveConfig);
+    }
+    cfgFastMode.addEventListener("change", saveConfig);
+
+    document.getElementById("btn-config").addEventListener("click", () => {
+      configBox.classList.toggle("open");
+    });
+
+    const toggleKeyBtn = document.getElementById("btn-toggle-key");
+    toggleKeyBtn.addEventListener("click", () => {
+      const hidden = cfgApiKey.type === "password";
+      cfgApiKey.type = hidden ? "text" : "password";
+      toggleKeyBtn.textContent = hidden ? "隐藏" : "显示";
+    });
+
+    document.getElementById("btn-minimize").addEventListener("click", () => {
+      panel.style.display = "none";
+      launcher.style.display = "flex";
+    });
+
+    launcher.addEventListener("click", () => {
+      launcher.style.display = "none";
+      panel.style.display = "flex";
+    });
+
+    document.getElementById("btn-clear").addEventListener("click", () => {
+      if (activeController) {
+        activeController.abort();
+      }
+      chatHistory = [];
+      messagesEl.innerHTML = "";
+      messagesEl.appendChild(emptyState);
+      emptyState.style.display = "block";
+    });
+
+    function appendNode(cls, text) {
+      emptyState.style.display = "none";
+      const div = document.createElement("div");
+      div.className = cls;
+      div.textContent = text;
+      messagesEl.appendChild(div);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+      return div;
+    }
+
+    function setGenerating(running) {
+      if (running) {
+        sendBtn.textContent = "停止";
+        sendBtn.classList.add("stop");
+      } else {
+        sendBtn.textContent = "发送";
+        sendBtn.classList.remove("stop");
+      }
+    }
+
+    async function sendMessage(overrideText) {
+      if (activeController) {
+        activeController.abort();
+        activeController = null;
+        setGenerating(false);
+        return;
+      }
+
+      const text = (overrideText ?? inputEl.value).trim();
+      if (!text) return;
+
+      const config = {
+        baseUrl: cfgBaseUrl.value.trim(),
+        apiKey: cfgApiKey.value.trim(),
+        model: cfgModel.value.trim(),
+        mcpToken: cfgMcpToken.value.trim(),
+        fastMode: cfgFastMode.checked,
+      };
+
+      if (!config.baseUrl || !config.apiKey || !config.model || !config.mcpToken) {
+        configBox.classList.add("open");
+        appendNode("msg error", "请先在上方「模型配置」中填写 API Base URL、API Key、Model 和 MCP Token。");
+        return;
+      }
+
+      if (!overrideText) {
+        inputEl.value = "";
+      }
+
+      appendNode("msg user", text);
+      chatHistory.push({ role: "user", content: text });
+
+      const statusEl = appendNode("tool-log", "正在连接模型与 Penpot MCP...");
+      let baseStatusText = "正在连接模型与 Penpot MCP...";
+      let statusStartedAt = Date.now();
+      const statusTimer = setInterval(() => {
+        const sec = Math.floor((Date.now() - statusStartedAt) / 1000);
+        if (sec > 0) {
+          statusEl.textContent = `${baseStatusText} ${sec}s`;
+        }
+      }, 1000);
+      activeController = new AbortController();
+      setGenerating(true);
+
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ messages: chatHistory, config }),
+          signal: activeController.signal,
+        });
+
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || `HTTP ${res.status}`);
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split("\n\n");
+          buffer = frames.pop() || "";
+
+          for (const frame of frames) {
+            const line = frame.split("\n").find((l) => l.startsWith("data:"));
+            if (!line) continue;
+            const evt = JSON.parse(line.slice(5).trim());
+            if (evt.type === "status") {
+              baseStatusText = evt.message;
+              statusStartedAt = Date.now();
+              statusEl.textContent = evt.message;
+            } else if (evt.type === "tool_start") {
+              appendNode("tool-log", `正在调用工具 ${evt.name}...`);
+            } else if (evt.type === "tool_end") {
+              const secStr = typeof evt.durationMs === "number"
+                ? ` (${(evt.durationMs / 1000).toFixed(1)}s)`
+                : "";
+              appendNode(
+                "tool-log",
+                `工具 ${evt.name} ${evt.ok ? "完成 ✓" : "失败 ✗"}${secStr}`
+              );
+            } else if (evt.type === "assistant") {
+              clearInterval(statusTimer);
+              statusEl.remove();
+              appendNode("msg assistant", evt.content);
+              chatHistory.push({ role: "assistant", content: evt.content });
+            } else if (evt.type === "error") {
+              clearInterval(statusTimer);
+              statusEl.remove();
+              appendNode("msg error", evt.message);
+            }
+          }
+        }
+      } catch (err) {
+        if (err.name === "AbortError") {
+          statusEl.textContent = "已停止生成。";
+        } else {
+          statusEl.remove();
+          appendNode("msg error", `请求失败: ${err.message}`);
+        }
+      } finally {
+        clearInterval(statusTimer);
+        activeController = null;
+        setGenerating(false);
+      }
+    }
+
+    sendBtn.addEventListener("click", () => sendMessage());
+    inputEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+      }
+    });
+
+    document.querySelectorAll(".quick-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        sendMessage(btn.dataset.prompt);
+      });
+    });
+
+    loadConfig();
+  </script>
+</body>
+</html>
